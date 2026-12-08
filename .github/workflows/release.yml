@@ -185,6 +185,8 @@ jobs:
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm ci
+      - name: Install wine (Windows portable target on a Linux runner)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends wine
       - name: Build desktop bundles (electron-builder linux + win)
         working-directory: desktop
         # GH_TOKEN is required by electron-builder for publish-config validation;
