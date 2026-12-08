@@ -91,6 +91,12 @@ case "$COMPRESSION" in
 	*) die "OPENVM_EROFS_COMPRESSION must be one of: none lz4 lz4hc zstd deflate (got $COMPRESSION)" ;;
 esac
 
+# The rootfs was written by the arm64 container running as root; some dirs
+# (e.g. /root, mode 0700) are unreadable by the host runner user that runs
+# mkfs.erofs. Open up DIRECTORIES only — file modes stay untouched so the
+# guest permission model (e.g. /etc/shadow 640 root:shadow) is preserved.
+find "$ROOTFS" -type d -exec chmod a+rX {} +
+
 log "packing erofs image (mkfs.erofs $(mkfs.erofs --version 2>/dev/null || echo unknown))"
 rm -f "$IMAGE"
 mkfs.erofs "${MKFS_ARGS[@]}" "$IMAGE" "$ROOTFS"
