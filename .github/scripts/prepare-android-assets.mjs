@@ -195,6 +195,10 @@ for (const spec of vendorSpecs) {
     const from = path.join(extractDir, src);
     if (!existsSync(from)) fail(`${spec.pkg}@${spec.version} tarball does not contain ${src}`);
     await cp(from, path.join(vendorDir, dest));
+    // Mirror into the repo webui/vendor/ so the DESKTOP app packages a working
+    // terminal too (desktop-release runs this script before electron-builder;
+    // webui/vendor/ is gitignored — CI-generated like webapp/).
+    await cp(from, path.join(WEBUI_DIR, 'vendor', dest));
     console.log(`vendor/${dest} <- ${spec.pkg}@${spec.version}:${src}`);
   }
 }

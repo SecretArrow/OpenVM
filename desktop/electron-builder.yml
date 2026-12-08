@@ -8,14 +8,14 @@ productName: OpenVM
 directories:
   output: release
 
-# App (asar) contents: desktop code + the shared web UI (vendor xterm files
-# are copied into webui/vendor by the CI prepare script).
+# App (asar) contents: desktop code. The shared web UI lives OUTSIDE desktop/
+# (repo webui/) and is copied into <resources>/webui via extraResources below
+# (vendor xterm files are prepared by the CI script before this build runs).
 files:
   - main.mjs
   - preload.cjs
   - bridge-protocol.mjs
   - package.json
-  - webui/**/*
 
 asar: true
 
@@ -27,6 +27,8 @@ extraResources:
     to: engine
     filter:
       - openvm-engine.node.mjs
+  - from: ../webui
+    to: webui
 
 linux:
   category: Development

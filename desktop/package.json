@@ -1,5 +1,5 @@
 {
-  "name": "@openvm/desktop",
+  "name": "openvm-desktop",
   "version": "0.1.0",
   "private": true,
   "description": "OpenVM desktop (Electron) app: runs the on-device Linux VM engine in the main process and renders the shared web UI.",

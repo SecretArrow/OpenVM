@@ -164,7 +164,12 @@ function createWindow() {
   mainWin.on('closed', () => {
     mainWin = null;
   });
-  mainWin.loadFile(path.join(__dirname, '..', 'webui', 'index.html'));
+  /* Packaged builds carry the shared webui in resources (electron-builder
+   * extraResources ../webui -> webui); dev runs resolve the repo copy. */
+  const webuiDir = app.isPackaged
+    ? path.join(process.resourcesPath, 'webui')
+    : path.join(__dirname, '..', 'webui');
+  mainWin.loadFile(path.join(webuiDir, 'index.html'));
   return mainWin;
 }
 
