@@ -187,8 +187,11 @@ jobs:
         run: npm ci
       - name: Build desktop bundles (electron-builder linux + win)
         working-directory: desktop
-        # No GH_TOKEN in this step: electron-builder only auto-publishes when it
-        # is set; the publish job below creates the GitHub release explicitly.
+        # GH_TOKEN is required by electron-builder for publish-config validation;
+        # it does NOT publish on non-tag pushes (auto-publish is tag-triggered),
+        # and the publish job below creates the GitHub release explicitly.
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: npm run build
       - name: Upload desktop artifacts
         uses: actions/upload-artifact@v4
