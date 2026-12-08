@@ -194,3 +194,10 @@ fi
 
 log "rootfs ready: $(du -sk "$ROOTFS" | awk '{print $1}') KiB"
 log "kw-distro=$(cat "$ROOTFS/usr/lib/kw-distro") kw-image=$(cat "$ROOTFS/usr/lib/kw-image")"
+
+# Open up DIRECTORY permissions for the host-side packer: the container writes
+# as root, and dirs like /root (0700) /lib/apk/exec would be unreadable by the
+# non-root CI runner that runs mkfs.erofs. File modes stay untouched so the
+# guest permission model (e.g. /etc/shadow 640 root:shadow) is preserved.
+log "opening directory permissions for the host-side packer"
+find "$ROOTFS" -type d -exec chmod a+rX {} +
