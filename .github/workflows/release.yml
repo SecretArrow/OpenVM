@@ -29,11 +29,11 @@ jobs:
           platforms: arm64
       - name: Install erofs-utils
         run: sudo apt-get update && sudo apt-get install -y erofs-utils
-      - name: Cache distro build artifacts
+      - name: Cache distro build artifacts (opencode/agent-browser tarballs)
         uses: actions/cache@v4
         with:
-          path: distro/.cache
-          key: distro-${{ hashFiles('distro/**') }}-${{ env.UNKERNEL_VERSION }}-${{ env.OPENCODE_VERSION }}-${{ env.AGENT_BROWSER_VERSION }}
+          path: distro/out/downloads
+          key: distro-downloads-${{ env.UNKERNEL_VERSION }}-${{ env.OPENCODE_VERSION }}-${{ env.AGENT_BROWSER_VERSION }}
       - name: Build openvm-distro.erofs
         run: bash .github/scripts/build-distro.sh
       - name: Assert distro image exists

@@ -72,7 +72,8 @@ docker run --rm --platform linux/arm64 \
 	-v "$DISTRO:/openvm/scripts:ro" \
 	-e ROOTFS=/openvm-rootfs \
 	-e OPENVM_VERSION="$OPENVM_VERSION" \
-	"alpine:$ALPINE_TAG" sh /openvm/scripts/verify.sh
+	"alpine:$ALPINE_TAG" sh -c \
+	"apk add --no-cache --no-progress file binutils >/dev/null && sh /openvm/scripts/verify.sh"
 
 # --- erofs packing (host) ----------------------------------------------------------
 MANIFEST="$ROOTFS/etc/openvm/openvm-manifest.json"

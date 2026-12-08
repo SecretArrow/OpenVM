@@ -76,6 +76,14 @@ android {
             // JVM-friendly behavior of android.jar stubs (see SPEC.md section 3).
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
+            all { test ->
+                // CI diagnostics: show exactly which test class hangs (e.g. a silent
+                // Robolectric android-all fetch) instead of 45 min of dead air.
+                test.testLogging {
+                    events("started", "passed", "failed", "skipped")
+                    setExceptionFormat("full")
+                }
+            }
         }
     }
 
