@@ -98,7 +98,15 @@ find "$ROOTFS" -type d -exec chmod a+rX {} + 2>/dev/null || true
 
 log "packing erofs image (mkfs.erofs $(mkfs.erofs --version 2>/dev/null || echo unknown))"
 rm -f "$IMAGE"
-mkfs.erofs "${MKFS_ARGS[@]}" "$IMAGE" "$ROOTFS"
+# Run the packer as root when possible: the rootfs was written by a root
+# container and individual entries (not dirs — those are already opened up)
+# can still be unreadable by the CI runner user.
+if [ "$(id -u)" = "0" ] || ! command -v sudo >/dev/null 2>&1; then
+	mkfs.erofs "${MKFS_ARGS[@]}" "$IMAGE" "$ROOTFS"
+else
+	sudo mkfs.erofs "${MKFS_ARGS[@]}" "$IMAGE" "$ROOTFS"
+	sudo chown "$(id -u):$(id -g)" "$IMAGE"
+fi
 
 # --- KWDISTRO header (128 bytes over the zero area before the superblock) -----------
 # Layout (reverse-engineered from unkernel 0.3.0 readDistroHeader, see README):
