@@ -4,21 +4,19 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.BufferedInputStream
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.WebSocket
-import java.nio.ByteBuffer
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.CompletionStage
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
  * Plain-JVM tests of [WispServer] (no Android, no emulator): the server runs on
- * 127.0.0.1 and a `java.net.http` WebSocket client speaks the wisp protocol of
- * docs/WISP_BRIDGE.md against a local TCP echo server.
+ * 127.0.0.1 and a minimal hand-rolled RFC 6455 client (raw sockets — unit tests
+ * compile against android.jar, which has no java.net.http) speaks the wisp
+ * protocol of docs/WISP_BRIDGE.md against a local TCP echo server.
  */
 class WispServerTest {
 
@@ -30,33 +28,132 @@ class WispServerTest {
         const val OP_CLOSE = 4
         const val CLOSE_CLEAN = 0x02
         const val CLOSE_CONNECTION_REFUSED = 0x44
+        const val WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
     }
 
-    /** Listener that queues every binary (wisp) message for polling. */
-    private class QueueListener : WebSocket.Listener {
-        val frames = LinkedBlockingQueue<ByteArray>()
-        val closed = CompletableFuture<String>()
+    // ------------------------------------------------------------------
+    // Minimal WebSocket client (RFC 6455 over a raw Socket)
+    // ------------------------------------------------------------------
 
-        override fun onBinary(webSocket: WebSocket, data: ByteBuffer): CompletionStage<*>? {
-            val bytes = ByteArray(data.remaining())
-            data.get(bytes)
-            frames.add(bytes)
-            webSocket.request(1)
+    /** Blocking client that queues every server binary message for polling. */
+    private class WsClient(port: Int) : AutoCloseable {
+        private val socket: Socket = Socket("127.0.0.1", port)
+        private val input = BufferedInputStream(socket.getInputStream())
+        private val reader = BufferedReader(InputStreamReader(input, Charsets.US_ASCII))
+        private val frames = LinkedBlockingQueue<ByteArray>()
+
+        init {
+            socket.tcpNoDelay = true
+            val key = java.util.Base64.getEncoder()
+                .encodeToString(ByteArray(16) { it.toByte() })
+            socket.getOutputStream().write(
+                (
+                    "GET / HTTP/1.1\r\n" +
+                        "Host: 127.0.0.1:$port\r\n" +
+                        "Upgrade: websocket\r\n" +
+                        "Connection: Upgrade\r\n" +
+                        "Sec-WebSocket-Key: $key\r\n" +
+                        "Sec-WebSocket-Version: 13\r\n" +
+                        "\r\n"
+                    ).toByteArray(Charsets.US_ASCII),
+            )
+            socket.getOutputStream().flush()
+            // Read the 101 response headers (up to the blank line).
+            var status = ""
+            while (true) {
+                val line = reader.readLine() ?: throw AssertionError("handshake EOF")
+                if (line.isEmpty()) break
+                if (status.isEmpty()) status = line
+            }
+            if (!status.contains("101")) throw AssertionError("handshake failed: $status")
+        }
+
+        /** Reads one server (unmasked) binary frame; queues wisp frames. */
+        fun pollWispFrame(timeoutSeconds: Long = 5): ByteArray? {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds)
+            while (System.nanoTime() < deadline) {
+                frames.poll(100, TimeUnit.MILLISECONDS)?.let { return it }
+                val frame = readServerFrame() ?: continue
+                when (frame.opcode) {
+                    0x2 -> frames.add(frame.payload)
+                    0x9 -> sendRawFrame(0xA, frame.payload) // ping -> pong
+                    0x8 -> throw AssertionError("server closed the WebSocket")
+                }
+            }
             return null
         }
 
-        override fun onClose(webSocket: WebSocket, statusCode: Int, reason: String): CompletionStage<*>? {
-            closed.complete(reason)
-            return null
+        /** Sends one wisp frame inside a masked WS binary message. */
+        fun sendWisp(wispFrame: ByteArray) {
+            sendRawFrame(0x2, wispFrame)
         }
 
-        override fun onError(webSocket: WebSocket, error: Throwable): CompletionStage<*>? {
-            closed.completeExceptionally(error)
-            return null
+        fun sendWsClose() {
+            sendRawFrame(0x8, ByteArray(2)) // code 1000
+        }
+
+        private class RawFrame(val opcode: Int, val payload: ByteArray)
+
+        private fun readServerFrame(): RawFrame? {
+            val b0 = input.read()
+            if (b0 < 0) return null
+            val b1 = input.read()
+            if (b1 < 0) return null
+            val opcode = b0 and 0x0F
+            var len = b1 and 0x7F
+            if (len == 126) {
+                len = (input.read() shl 8) or input.read()
+            } else if (len == 127) {
+                for (i in 0 until 8) input.read() // 64-bit length not expected here
+            }
+            if (b1 and 0x80 != 0) {
+                for (i in 0 until 4) input.read() // server frames must be unmasked
+            }
+            val payload = ByteArray(len)
+            var pos = 0
+            while (pos < len) {
+                val n = input.read(payload, pos, len - pos)
+                if (n < 0) return null
+                pos += n
+            }
+            return RawFrame(opcode, payload)
+        }
+
+        private fun sendRawFrame(opcode: Int, payload: ByteArray) {
+            val mask = byteArrayOf(0x11, 0x22, 0x33, 0x44)
+            val header = java.io.ByteArrayOutputStream()
+            header.write(0x80 or opcode)
+            when {
+                payload.size < 126 -> header.write(0x80 or payload.size)
+                payload.size < 65536 -> {
+                    header.write(0x80 or 126)
+                    header.write((payload.size shr 8) and 0xFF)
+                    header.write(payload.size and 0xFF)
+                }
+                else -> {
+                    header.write(0x80 or 127)
+                    val v = payload.size.toLong()
+                    for (i in 7 downTo 0) header.write(((v shr (8 * i)) and 0xFF).toInt())
+                }
+            }
+            header.write(mask)
+            val out = socket.getOutputStream()
+            out.write(header.toByteArray())
+            val masked = ByteArray(payload.size)
+            for (i in payload.indices) masked[i] = (payload[i].toInt() xor mask[i and 3].toInt()).toByte()
+            out.write(masked)
+            out.flush()
+        }
+
+        override fun close() {
+            try {
+                socket.close()
+            } catch (_: Exception) {
+            }
         }
     }
 
-    // --- tiny wire helpers (mirror of WispFrames, kept local to stay pure) ---
+    // --- wire helpers (mirror of WispFrames, kept local to stay pure) ---
 
     private fun putU32(target: ByteArray, offset: Int, value: Int) {
         for (i in 0..3) target[offset + i] = ((value shr (8 * i)) and 0xFF).toByte()
@@ -118,18 +215,9 @@ class WispServerTest {
         return server
     }
 
-    private fun connectWisp(server: WispServer): Pair<WebSocket, QueueListener> {
-        val listener = QueueListener()
-        val ws = HttpClient.newHttpClient()
-            .newWebSocketBuilder()
-            .buildAsync(URI("ws://127.0.0.1:${server.port}/"), listener)
-            .get(5, TimeUnit.SECONDS)
-        return Pair(ws, listener)
-    }
-
     /** The handshake CONTINUE(0, credit) the server sends right after the upgrade. */
-    private fun assertHandshakeContinue(listener: QueueListener) {
-        val frame = listener.frames.poll(5, TimeUnit.SECONDS)
+    private fun assertHandshakeContinue(client: WsClient) {
+        val frame = client.pollWispFrame()
             ?: throw AssertionError("no handshake CONTINUE received")
         assertEquals("opcode CONTINUE", OP_CONTINUE, frame[0].toInt())
         assertEquals("stream 0", 0, getU32(frame, 1))
@@ -141,46 +229,43 @@ class WispServerTest {
         val echo = startEchoServer()
         val server = WispServer()
         server.start()
-        try {
-            assertTrue(server.port > 0)
-            val (ws, listener) = connectWisp(server)
-            assertHandshakeContinue(listener)
-
-            // CONNECT → accept CONTINUE
-            ws.sendBinary(ByteBuffer.wrap(wispFrame(OP_CONNECT, 7, connectPayload(echo.localPort, "127.0.0.1"))), true)
-                .get(5, TimeUnit.SECONDS)
-            val accept = listener.frames.poll(5, TimeUnit.SECONDS)
-                ?: throw AssertionError("no accept CONTINUE received")
-            assertEquals("opcode CONTINUE", OP_CONTINUE, accept[0].toInt())
-            assertEquals("stream id", 7, getU32(accept, 1))
-            assertEquals("accept credit", INITIAL_CREDIT, getU32(accept, 5))
-
-            // DATA → echo → DATA back
-            ws.sendBinary(ByteBuffer.wrap(dataFrame(7, "halo-openvm")), true).get(5, TimeUnit.SECONDS)
-            val back = listener.frames.poll(5, TimeUnit.SECONDS)
-                ?: throw AssertionError("no echoed DATA received")
-            assertEquals("opcode DATA", OP_DATA, back[0].toInt())
-            assertEquals("stream id", 7, getU32(back, 1))
-            assertEquals("echoed payload", "halo-openvm", frameText(back))
-
-            // Client-initiated clean close: no CLOSE reply, but a NEW stream works.
-            ws.sendBinary(ByteBuffer.wrap(wispFrame(OP_CLOSE, 7, byteArrayOf(CLOSE_CLEAN.toByte()))), true)
-                .get(5, TimeUnit.SECONDS)
-            ws.sendBinary(ByteBuffer.wrap(wispFrame(OP_CONNECT, 9, connectPayload(echo.localPort, "127.0.0.1"))), true)
-                .get(5, TimeUnit.SECONDS)
-            val accept2 = listener.frames.poll(5, TimeUnit.SECONDS)
-                ?: throw AssertionError("server unusable after clean close")
-            assertEquals("second stream accepted", 9, getU32(accept2, 1))
-            assertEquals("second opcode CONTINUE", OP_CONTINUE, accept2[0].toInt())
-
-            // Final clean close of the whole connection.
-            val closeDone = ws.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(5, TimeUnit.SECONDS)
-            assertNotNull(closeDone)
-        } finally {
-            server.stop()
+        WsClient(server.port).use { client ->
             try {
-                echo.close()
-            } catch (_: Exception) {
+                assertTrue(server.port > 0)
+                assertHandshakeContinue(client)
+
+                // CONNECT → accept CONTINUE
+                client.sendWisp(wispFrame(OP_CONNECT, 7, connectPayload(echo.localPort, "127.0.0.1")))
+                val accept = client.pollWispFrame()
+                    ?: throw AssertionError("no accept CONTINUE received")
+                assertEquals("opcode CONTINUE", OP_CONTINUE, accept[0].toInt())
+                assertEquals("stream id", 7, getU32(accept, 1))
+                assertEquals("accept credit", INITIAL_CREDIT, getU32(accept, 5))
+
+                // DATA → echo → DATA back
+                client.sendWisp(dataFrame(7, "halo-openvm"))
+                val back = client.pollWispFrame()
+                    ?: throw AssertionError("no echoed DATA received")
+                assertEquals("opcode DATA", OP_DATA, back[0].toInt())
+                assertEquals("stream id", 7, getU32(back, 1))
+                assertEquals("echoed payload", "halo-openvm", frameText(back))
+
+                // Client-initiated clean close: no CLOSE reply, but a NEW stream works.
+                client.sendWisp(wispFrame(OP_CLOSE, 7, byteArrayOf(CLOSE_CLEAN.toByte())))
+                client.sendWisp(wispFrame(OP_CONNECT, 9, connectPayload(echo.localPort, "127.0.0.1")))
+                val accept2 = client.pollWispFrame()
+                    ?: throw AssertionError("server unusable after clean close")
+                assertEquals("second stream accepted", 9, getU32(accept2, 1))
+                assertEquals("second opcode CONTINUE", OP_CONTINUE, accept2[0].toInt())
+
+                // Final clean close of the whole WebSocket connection.
+                client.sendWsClose()
+            } finally {
+                server.stop()
+                try {
+                    echo.close()
+                } catch (_: Exception) {
+                }
             }
         }
     }
@@ -194,19 +279,18 @@ class WispServerTest {
 
         val server = WispServer()
         server.start()
-        try {
-            val (ws, listener) = connectWisp(server)
-            assertHandshakeContinue(listener)
-            ws.sendBinary(ByteBuffer.wrap(wispFrame(OP_CONNECT, 3, connectPayload(refusedPort, "127.0.0.1"))), true)
-                .get(5, TimeUnit.SECONDS)
-            val close = listener.frames.poll(5, TimeUnit.SECONDS)
-                ?: throw AssertionError("no CLOSE for refused connection")
-            assertEquals("opcode CLOSE", OP_CLOSE, close[0].toInt())
-            assertEquals("stream id", 3, getU32(close, 1))
-            assertEquals("refused reason", CLOSE_CONNECTION_REFUSED, close[5].toInt() and 0xFF)
-            ws.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(5, TimeUnit.SECONDS)
-        } finally {
-            server.stop()
+        WsClient(server.port).use { client ->
+            try {
+                assertHandshakeContinue(client)
+                client.sendWisp(wispFrame(OP_CONNECT, 3, connectPayload(refusedPort, "127.0.0.1")))
+                val close = client.pollWispFrame()
+                    ?: throw AssertionError("no CLOSE for refused connection")
+                assertEquals("opcode CLOSE", OP_CLOSE, close[0].toInt())
+                assertEquals("stream id", 3, getU32(close, 1))
+                assertEquals("refused reason", CLOSE_CONNECTION_REFUSED, close[5].toInt() and 0xFF)
+            } finally {
+                server.stop()
+            }
         }
     }
 
@@ -229,29 +313,28 @@ class WispServerTest {
 
         val server = WispServer()
         server.start()
-        try {
-            val (ws, listener) = connectWisp(server)
-            assertHandshakeContinue(listener)
-            ws.sendBinary(ByteBuffer.wrap(wispFrame(OP_CONNECT, 5, connectPayload(dying.localPort, "127.0.0.1"))), true)
-                .get(5, TimeUnit.SECONDS)
-            var close: ByteArray? = null
-            // The accept CONTINUE may arrive first; poll until the CLOSE shows up.
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-            while (System.nanoTime() < deadline) {
-                val frame = listener.frames.poll(1, TimeUnit.SECONDS) ?: continue
-                if (frame[0].toInt() == OP_CLOSE && getU32(frame, 1) == 5) {
-                    close = frame
-                    break
-                }
-            }
-            assertNotNull("no clean CLOSE after destination EOF", close)
-            assertEquals("clean close reason", CLOSE_CLEAN, close!![5].toInt() and 0xFF)
-            ws.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(5, TimeUnit.SECONDS)
-        } finally {
-            server.stop()
+        WsClient(server.port).use { client ->
             try {
-                dying.close()
-            } catch (_: Exception) {
+                assertHandshakeContinue(client)
+                client.sendWisp(wispFrame(OP_CONNECT, 5, connectPayload(dying.localPort, "127.0.0.1")))
+                var close: ByteArray? = null
+                // The accept CONTINUE may arrive first; poll until the CLOSE shows up.
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                while (System.nanoTime() < deadline) {
+                    val frame = client.pollWispFrame(1) ?: continue
+                    if (frame[0].toInt() == OP_CLOSE && getU32(frame, 1) == 5) {
+                        close = frame
+                        break
+                    }
+                }
+                assertNotNull("no clean CLOSE after destination EOF", close)
+                assertEquals("clean close reason", CLOSE_CLEAN, close!![5].toInt() and 0xFF)
+            } finally {
+                server.stop()
+                try {
+                    dying.close()
+                } catch (_: Exception) {
+                }
             }
         }
     }

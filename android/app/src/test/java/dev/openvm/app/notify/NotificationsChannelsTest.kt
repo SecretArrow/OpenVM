@@ -67,8 +67,10 @@ class NotificationsChannelsTest {
         val state = VmState(status = VmStatus.BOOTING, progress = 42, message = "stage")
         val n = Notifications.progress(context, state)
         assertEquals(Notifications.CH_STATUS, n.channelId)
-        assertEquals(100, n.progressMax)
-        assertEquals(42, n.progress)
+        // Builder.setProgress lands in the extras bundle (stable across API levels);
+        // the Notification.progress* fields are read here via extras for portability.
+        assertEquals(100, n.extras.getInt(Notification.EXTRA_PROGRESS_MAX))
+        assertEquals(42, n.extras.getInt(Notification.EXTRA_PROGRESS))
         assertTrue((n.flags and Notification.FLAG_ONGOING_EVENT) != 0)
     }
 
