@@ -15,7 +15,9 @@ jobs:
   distro:
     name: Distro build
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Cold first run: qemu arm64 apk + binary downloads exceed 25 min; the
+    # distro/.cache action-cache makes later runs much faster.
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -77,7 +79,7 @@ jobs:
   android-release:
     name: Android signed release APKs
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     needs: [distro, engine]

@@ -97,7 +97,9 @@ jobs:
   distro:
     name: Distro build + distro e2e
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Cold first run: qemu arm64 apk + binary downloads exceed 25 min; the
+    # distro/.cache action-cache makes later runs much faster.
+    timeout-minutes: 60
     permissions:
       contents: read
     needs: [changes]
@@ -146,7 +148,9 @@ jobs:
   android:
     name: Android (lint + unit + assemble debug-signed)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Cold first run: gradle dependency downloads + lint + unit tests +
+    # assembleRelease over the ~340 MB distro asset.
+    timeout-minutes: 45
     permissions:
       contents: read
     needs: [changes]
