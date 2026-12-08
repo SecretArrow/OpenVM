@@ -1,0 +1,125 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+// OpenVM Android application module. All toolchain pins come from SPEC.md section 2.
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "dev.openvm.app"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "dev.openvm.app"
+        minSdk = 26
+        targetSdk = 35
+        // CI contract (SPEC.md section 2): the release workflow injects the version via
+        // -Popenvm.versionCode=<run number> -Popenvm.versionName=<version>; local/CI
+        // builds without the properties fall back to the defaults below.
+        versionCode = (findProperty("openvm.versionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = (findProperty("openvm.versionName") as String?) ?: "0.1.0"
+    }
+
+    signingConfigs {
+        // CI contract (SPEC.md section 2): CI decodes the release keystore to a temp file
+        // and exports KEYSTORE_FILE / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD. The
+        // "release" signing config is only created when KEYSTORE_FILE is set, so the
+        // buildTypes.release block below can fall back to debug signing otherwise.
+        if (!System.getenv("KEYSTORE_FILE").isNullOrBlank()) {
+            create("release") {
+                storeFile = file(requireNotNull(System.getenv("KEYSTORE_FILE")))
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = if (signingConfigs.findByName("release") != null) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
+    }
+
+    // CI contract (SPEC.md section 2): split APKs per ABI plus a universal APK, so the
+    // outputs land under android/app/build/outputs/apk/<abi>/release/app-<abi>-release.apk.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+            isUniversalApk = true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    testOptions {
+        unitTests {
+            // Robolectric needs the merged resources; the engine bridge tests rely on
+            // JVM-friendly behavior of android.jar stubs (see SPEC.md section 3).
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+
+    lint {
+        abortOnError = true
+        disable += "GradleDependency"
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_17
+    }
+}
+
+dependencies {
+    // Compose (versions managed by the BOM pinned in SPEC.md section 2).
+    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.compose.material3:material3")
+
+    // Activity / platform glue.
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.core:core-ktx:1.15.0")
+
+    // WebViewAssetLoader host for the bundled terminal web UI (used by the web host agent).
+    implementation("androidx.webkit:webkit:1.12.1")
+
+    // Settings persistence (mirrors the engine config keys in SPEC.md section 2).
+    implementation("androidx.datastore:datastore-preferences:1.1.1")
+
+    // Coroutines for the engine bridge StateFlow/SharedFlow contract.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // JVM unit tests (SPEC.md section 3: no emulator on CI; Robolectric only for the
+    // notification channel test).
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
+}

@@ -1,0 +1,40 @@
+# OpenVM desktop packaging (electron-builder 25.5.1).
+# Paths are relative to desktop/ (the project dir). CI runs the build targets;
+# no macOS target per SPEC (Android + Linux + Windows only).
+
+appId: dev.openvm.desktop
+productName: OpenVM
+
+directories:
+  output: release
+
+# App (asar) contents: desktop code + the shared web UI (vendor xterm files
+# are copied into webui/vendor by the CI prepare script).
+files:
+  - main.mjs
+  - preload.cjs
+  - bridge-protocol.mjs
+  - package.json
+  - webui/**/*
+
+asar: true
+
+# Engine bundle lives outside desktop/ (built by CI into ../engine/dist).
+# Packaged builds copy it into <resources>/engine, which main.mjs imports
+# first; the dev fallback path ../engine/dist is used when not packaged.
+extraResources:
+  - from: ../engine/dist
+    to: engine
+    filter:
+      - openvm-engine.node.mjs
+
+linux:
+  category: Development
+  maintainer: OpenVM
+  target:
+    - AppImage
+    - deb
+
+win:
+  target:
+    - target: portable

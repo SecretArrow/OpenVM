@@ -1,0 +1,27 @@
+{
+  "name": "@openvm/engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenVM shared host-agnostic VM engine (unkernel bridge, config, distro registry)",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "unkernel": "0.3.0-261207-8a09fc1"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.0",
+    "eslint": "9.17.0",
+    "globals": "^15.14.0"
+  },
+  "scripts": {
+    "test": "node --test test/unit/*.test.mjs",
+    "test:e2e": "node --test test/e2e/*.e2e.mjs",
+    "lint": "eslint src test",
+    "build:node": "esbuild src/node.mjs --bundle --format=esm --platform=node --outfile=dist/openvm-engine.node.mjs",
+    "build:web": "esbuild src/web.mjs --bundle --format=esm --platform=browser --outfile=dist/openvm-engine.web.mjs",
+    "build": "npm run build:node && npm run build:web"
+  }
+}

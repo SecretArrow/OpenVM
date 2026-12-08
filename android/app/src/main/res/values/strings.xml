@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Core UI strings for OpenVM. All user-visible text is Indonesian (id) per SPEC.md
+    section 2. Notification strings live in strings-notifications.xml (notify/service
+    scope) and must not be duplicated here.
+-->
+<resources>
+    <string name="app_name">OpenVM</string>
+
+    <!-- Bottom navigation destinations -->
+    <string name="nav_terminal">Terminal</string>
+    <string name="nav_settings">Pengaturan</string>
+
+    <!-- Terminal screen -->
+    <string name="terminal_title">Terminal</string>
+    <string name="terminal_webview_description">Terminal mesin virtual OpenVM</string>
+    <string name="terminal_back_hint">Tekan sekali lagi untuk menutup papan ketik</string>
+
+    <!-- VM status chips (inline status display — no Snackbar/Toast/popup, per SPEC.md) -->
+    <string name="status_booting">Memulai</string>
+    <string name="status_booting_progress">Memulai %1$d%%</string>
+    <string name="status_running">Berjalan</string>
+    <string name="status_stopped">Berhenti</string>
+    <string name="status_error">Kesalahan</string>
+    <string name="status_message_desc">Pesan status mesin virtual</string>
+
+    <!-- Settings screen (owned by the settings scope; strings shared via this file) -->
+    <string name="settings_title">Pengaturan</string>
+    <string name="settings_ram_mib">Memori VM (MiB)</string>
+    <string name="settings_cpus">Jumlah CPU</string>
+    <string name="settings_font_size">Ukuran font terminal</string>
+    <string name="settings_auto_start_on_boot">Mulai VM otomatis saat perangkat dinyalakan</string>
+    <string name="settings_keep_screen_on">Jaga layar tetap menyala saat VM berjalan</string>
+    <string name="settings_agentbrowser_endpoint">Endpoint agent-browser</string>
+    <string name="settings_save">Simpan</string>
+    <string name="settings_battery_exemption">Kecualikan dari pengoptimalan baterai</string>
+</resources>

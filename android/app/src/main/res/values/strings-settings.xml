@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  OpenVM settings screen strings (Indonesian, per SPEC §2 UI language pin).
+  Kept in a separate resource file so it cannot collide with the generic
+  strings.xml owned by other agents. All names use the s_ (settings) prefix.
+-->
+<resources>
+    <string name="s_title_settings">Pengaturan</string>
+    <string name="s_section_vm">Mesin virtual</string>
+    <string name="s_section_ui">Tampilan</string>
+    <string name="s_section_behavior">Perilaku</string>
+    <string name="s_section_agentbrowser">Agent Browser</string>
+
+    <string name="s_ram">RAM</string>
+    <string name="s_ram_range">256–2048 MiB</string>
+    <string name="s_ram_value">%1$d MiB</string>
+    <string name="s_cpus">CPU</string>
+    <string name="s_cpus_range">1–4</string>
+    <string name="s_cpus_value">%1$d</string>
+
+    <string name="s_fontsize">Ukuran font</string>
+    <string name="s_fontsize_range">12–20</string>
+    <string name="s_fontsize_value">%1$d pt</string>
+
+    <string name="s_autostart">Mulai otomatis saat perangkat dinyalakan</string>
+    <string name="s_keepscreenon">Layar tetap menyala saat VM berjalan</string>
+
+    <string name="s_endpoint">Endpoint agent-browser</string>
+    <string name="s_endpoint_helper">Alamat http(s) yang dipakai untuk menghubungi agent-browser</string>
+    <string name="s_endpoint_error">URL tidak valid. Gunakan format http:// atau https://</string>
+
+    <string name="s_save">Simpan</string>
+    <string name="s_saved">Tersimpan</string>
+    <string name="s_dirty">Ada perubahan yang belum disimpan</string>
+    <string name="s_invalid_config">Konfigurasi tidak valid</string>
+</resources>

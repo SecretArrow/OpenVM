@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Notification strings for OpenVM background service + notifications.
+    Owned by the notify/service scope; kept in a separate file so it never
+    collides with the core agent's strings.xml. All user-visible text is
+    Indonesian (id) per SPEC pin.
+-->
+<resources>
+    <string name="notif_app_name">OpenVM</string>
+
+    <!-- Notification channels -->
+    <string name="notif_channel_status_name">Status VM</string>
+    <string name="notif_channel_status_desc">Status VM yang berjalan di latar belakang</string>
+    <string name="notif_channel_events_name">Peristiwa VM</string>
+    <string name="notif_channel_events_desc">Peristiwa penting seperti boot selesai dan VM berhenti</string>
+    <string name="notif_channel_errors_name">Kesalahan VM</string>
+    <string name="notif_channel_errors_desc">Kesalahan kritis VM yang perlu segera diketahui</string>
+
+    <!-- Foreground service notification -->
+    <string name="notif_booting_title">Memulai VM…</string>
+    <string name="notif_booting_text">Menyiapkan mesin virtual…</string>
+    <string name="notif_running_title">VM berjalan</string>
+    <string name="notif_running_text">VM berjalan di latar belakang</string>
+    <string name="notif_stopping_text">Menghentikan VM…</string>
+    <string name="notif_stopped_title">VM berhenti</string>
+    <string name="notif_stopped_text">VM telah berhenti</string>
+    <string name="notif_error_title">VM gagal boot</string>
+    <string name="notif_error_text">Terjadi kesalahan pada VM</string>
+
+    <!-- Notification actions -->
+    <string name="notif_action_stop">Hentikan VM</string>
+    <string name="notif_action_restart">Mulai ulang VM</string>
+
+    <!-- Events -->
+    <string name="notif_event_boot_done">Boot selesai</string>
+
+    <!-- Auto-start failure at BOOT_COMPLETED -->
+    <string name="notif_autostart_error_title">Auto-start VM gagal</string>
+    <string name="notif_autostart_error_text">Gagal memulai VM saat perangkat dinyalakan</string>
+</resources>

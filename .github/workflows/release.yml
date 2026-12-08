@@ -1,0 +1,263 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+env:
+  UNKERNEL_VERSION: 0.3.0-261207-8a09fc1
+  OPENCODE_VERSION: 2.4.6
+  AGENT_BROWSER_VERSION: 0.45.0
+
+jobs:
+  distro:
+    name: Distro build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up QEMU (arm64)
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - name: Install erofs-utils
+        run: sudo apt-get update && sudo apt-get install -y erofs-utils
+      - name: Cache distro build artifacts
+        uses: actions/cache@v4
+        with:
+          path: distro/.cache
+          key: distro-${{ hashFiles('distro/**') }}-${{ env.UNKERNEL_VERSION }}-${{ env.OPENCODE_VERSION }}-${{ env.AGENT_BROWSER_VERSION }}
+      - name: Build openvm-distro.erofs
+        run: bash .github/scripts/build-distro.sh
+      - name: Assert distro image exists
+        run: test -s distro/out/openvm-distro.erofs
+      - name: Upload distro artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openvm-distro
+          path: distro/out/openvm-distro.erofs
+          if-no-files-found: error
+
+  engine:
+    name: Engine bundles
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: engine/package-lock.json
+      - name: Build engine bundles
+        working-directory: engine
+        run: |
+          npm ci
+          npm run build
+      - name: Assert bundle outputs exist (CI contract)
+        run: |
+          test -s engine/dist/openvm-engine.node.mjs
+          test -s engine/dist/openvm-engine.web.mjs
+      - name: Upload engine bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: openvm-engine
+          path: engine/dist
+          if-no-files-found: error
+
+  android-release:
+    name: Android signed release APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    needs: [distro, engine]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup JDK 17 (temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Setup Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Setup Node 24 (asset preparation)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: engine/package-lock.json
+      - name: Cache downloaded asset tarballs
+        uses: actions/cache@v4
+        with:
+          path: .cache/android-assets
+          key: android-assets-${{ hashFiles('.github/scripts/prepare-android-assets.mjs') }}
+      - name: Download distro artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: openvm-distro
+          path: distro-artifact
+      - name: Prepare Android webapp assets (with real distro)
+        run: node .github/scripts/prepare-android-assets.mjs --with-distro distro-artifact/openvm-distro.erofs
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::KEYSTORE_BASE64 not set - APKs will be debug-signed"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > /tmp/openvm.keystore
+          if [ ! -s /tmp/openvm.keystore ]; then
+            echo "::error::KEYSTORE_BASE64 decoded to an empty file"
+            exit 1
+          fi
+          {
+            echo "KEYSTORE_FILE=/tmp/openvm.keystore"
+            echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "KEY_ALIAS=$KEY_ALIAS"
+            echo "KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+      - name: Compute versionName / versionCode
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          TAG_REF="${GITHUB_REF_NAME}"
+          if [[ "$TAG_REF" == v* ]]; then
+            VERSION="${TAG_REF#v}"
+          else
+            VERSION="0.1.0-rc.${VERSION_CODE}"
+          fi
+          {
+            echo "OPENVM_VERSION=${VERSION}"
+            echo "OPENVM_VERSION_CODE=${VERSION_CODE}"
+          } >> "$GITHUB_ENV"
+          echo "versionName=${VERSION} versionCode=${VERSION_CODE} (ref=${TAG_REF})"
+      - name: Assemble signed release APKs (4 ABI splits + universal)
+        run: gradle -p android :app:assembleRelease -Popenvm.versionCode="$OPENVM_VERSION_CODE" -Popenvm.versionName="$OPENVM_VERSION"
+      - name: Verify APK splits (4 ABIs + universal)
+        run: bash .github/scripts/verify-apks.sh
+      - name: Upload release APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: openvm-apks-release
+          path: android/app/build/outputs/apk
+          if-no-files-found: error
+
+  desktop-release:
+    name: Desktop builds (linux + win)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    needs: [engine]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            engine/package-lock.json
+            desktop/package-lock.json
+      - name: Build engine bundles
+        working-directory: engine
+        run: |
+          npm ci
+          npm run build
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Build desktop bundles (electron-builder linux + win)
+        working-directory: desktop
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: npm run build -- --publish never
+      - name: Upload desktop artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: openvm-desktop
+          path: desktop/release
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    needs: [distro, engine, android-release, desktop-release]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Download APK artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: openvm-apks-release
+          path: release-in/apks
+      - name: Download desktop artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: openvm-desktop
+          path: release-in/desktop
+      - name: Collect release assets + SHA256SUMS.txt
+        env:
+          RELEASE_APKS_DIR: release-in/apks
+          RELEASE_DESKTOP_DIR: release-in/desktop
+          RELEASE_OUT: release-out
+        run: node .github/scripts/collect-release-assets.mjs
+      - name: Compute version + release tag
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          TAG_REF="${GITHUB_REF_NAME}"
+          if [[ "$TAG_REF" == v* ]]; then
+            VERSION="${TAG_REF#v}"
+            RELEASE_TAG="${TAG_REF}"
+            PRERELEASE=false
+          else
+            VERSION="0.1.0-rc.${VERSION_CODE}"
+            RELEASE_TAG="v${VERSION}"
+            PRERELEASE=true
+          fi
+          {
+            echo "OPENVM_VERSION=${VERSION}"
+            echo "RELEASE_TAG=${RELEASE_TAG}"
+            echo "PRERELEASE=${PRERELEASE}"
+          } >> "$GITHUB_ENV"
+          echo "version=${VERSION} tag=${RELEASE_TAG} prerelease=${PRERELEASE} (ref=${TAG_REF})"
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release ${RELEASE_TAG} already exists (re-release from main) - deleting first"
+            gh release delete "$RELEASE_TAG" --yes --cleanup-tag
+          fi
+          ARGS=(--title "OpenVM $OPENVM_VERSION" --generate-notes)
+          if [ "$PRERELEASE" = "true" ]; then
+            ARGS+=(--prerelease)
+          fi
+          gh release create "$RELEASE_TAG" release-out/* "${ARGS[@]}"

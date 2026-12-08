@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>OpenVM</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src 'self' data: file:; font-src 'self' file:; connect-src 'self' file: ws://127.0.0.1:* wss://127.0.0.1:* ws://localhost:* wss://localhost:* http://127.0.0.1:* https://127.0.0.1:* http://localhost:* https://localhost:*">
+<link rel="stylesheet" href="./vendor/xterm.css">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<header id="topbar">
+  <div class="brand-row">
+    <span class="brand">OpenVM</span>
+    <button id="btn-settings" type="button" aria-expanded="false" aria-controls="settings">Pengaturan</button>
+  </div>
+  <div id="chips" class="chips">
+    <span id="chip-status" class="chip chip-unknown" title="Status mesin virtual">Menunggu&#8230;</span>
+    <span id="badge-python3" class="chip badge hidden" title="Versi python3">python3</span>
+    <span id="badge-opencode" class="chip badge hidden" title="Versi opencode">opencode</span>
+    <span id="badge-agent-browser" class="chip badge hidden" title="Versi agent-browser">agent-browser</span>
+  </div>
+  <div id="quickbar" class="quickbar" role="toolbar" aria-label="Perintah cepat">
+    <button type="button" class="qbtn" data-file="uname" data-args='["-a"]'>uname -a</button>
+    <button type="button" class="qbtn" data-file="python3" data-args='["--version"]'>python3 --version</button>
+    <button type="button" class="qbtn" data-file="opencode" data-args='["--version"]'>opencode --version</button>
+    <button type="button" class="qbtn" data-file="agent-browser" data-args='["--version"]'>agent-browser --version</button>
+    <button type="button" id="btn-stop" class="qbtn qbtn-danger">Hentikan VM</button>
+  </div>
+</header>
+
+<section id="settings" class="settings" hidden aria-label="Pengaturan">
+  <h2>Pengaturan</h2>
+  <div class="settings-grid">
+    <label for="set-ram">RAM (MiB)</label>
+    <input id="set-ram" type="number" min="128" max="8192" step="64" value="512" inputmode="numeric">
+
+    <label for="set-cpus">Jumlah CPU</label>
+    <select id="set-cpus">
+      <option value="1">1</option>
+      <option value="2">2</option>
+      <option value="3">3</option>
+      <option value="4">4</option>
+    </select>
+
+    <label for="set-fontsize">Ukuran font terminal</label>
+    <input id="set-fontsize" type="number" min="12" max="20" step="1" value="14" inputmode="numeric">
+
+    <label for="set-endpoint">Endpoint agent-browser</label>
+    <input id="set-endpoint" type="text" value="http://127.0.0.1:9223" spellcheck="false" autocomplete="off">
+
+    <label for="set-autoboot">Mulai otomatis saat boot</label>
+    <input id="set-autoboot" type="checkbox">
+
+    <label for="set-keepscreen">Jaga layar tetap menyala</label>
+    <input id="set-keepscreen" type="checkbox">
+  </div>
+  <p id="settings-error" class="settings-error" role="alert" hidden></p>
+  <div class="settings-actions">
+    <button type="button" id="btn-apply">Terapkan</button>
+  </div>
+  <p class="settings-hint">Perubahan dikirim ke mesin virtual dan ditampilkan kembali setelah diterapkan.</p>
+</section>
+
+<main id="terminal" class="terminal-area">
+  <div id="vendor-error" class="vendor-error" hidden></div>
+  <div id="term-container"></div>
+</main>
+
+<footer id="statusline">
+  <span id="logline" aria-live="polite">Menunggu mesin virtual&#8230;</span>
+</footer>
+
+<script src="./vendor/xterm.js"></script>
+<script src="./vendor/xterm-addon-fit.js"></script>
+<script src="./host.js"></script>
+<script src="./status.js"></script>
+<script src="./settings.js"></script>
+<script src="./terminal.js"></script>
+</body>
+</html>

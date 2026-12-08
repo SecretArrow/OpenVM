@@ -1,0 +1,26 @@
+# Node / engine
+node_modules/
+engine/dist/
+engine/.cache/
+
+# Distro build outputs
+distro/out/
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/webapp/
+
+# Python
+scripts/__pycache__/
+
+# Distro images accidentally placed at repository root
+/*.erofs
+
+# IDE
+.idea/
+
+# Local release staging
+release/

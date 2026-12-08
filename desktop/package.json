@@ -1,0 +1,22 @@
+{
+  "name": "@openvm/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenVM desktop (Electron) app: runs the on-device Linux VM engine in the main process and renders the shared web UI.",
+  "license": "MIT",
+  "main": "main.mjs",
+  "type": "module",
+  "scripts": {
+    "start": "electron .",
+    "lint": "eslint .",
+    "test": "node --test \"test/unit/*.test.mjs\"",
+    "build:linux": "electron-builder --linux AppImage deb",
+    "build:win": "electron-builder --win portable",
+    "build": "npm run build:linux && npm run build:win"
+  },
+  "devDependencies": {
+    "electron": "33.2.0",
+    "electron-builder": "26.0.0",
+    "eslint": "9.17.0"
+  }
+}

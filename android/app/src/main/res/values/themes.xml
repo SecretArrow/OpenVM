@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Minimal Compose host theme for OpenVM (dark, no action bar). The real visual
+    system lives in dev.openvm.app.ui.OpenVMTheme (Compose Material 3); this
+    platform theme only guarantees a dark, edge-to-edge-friendly window before
+    Compose draws.
+-->
+<resources>
+    <style name="Theme.OpenVM" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0B0E14</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    </style>
+</resources>

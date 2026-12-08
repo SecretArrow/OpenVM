@@ -1,0 +1,245 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UNKERNEL_VERSION: 0.3.0-261207-8a09fc1
+  OPENCODE_VERSION: 2.4.6
+  AGENT_BROWSER_VERSION: 0.45.0
+
+jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      engine: ${{ steps.filter.outputs.engine }}
+      android: ${{ steps.filter.outputs.android }}
+      distro: ${{ steps.filter.outputs.distro }}
+      desktop: ${{ steps.filter.outputs.desktop }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Filter paths
+        uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            engine:
+              - 'engine/**'
+              - '.github/**'
+            android:
+              - 'android/**'
+              - 'engine/**'
+              - 'webui/**'
+              - '.github/**'
+            distro:
+              - 'distro/**'
+              - '.github/**'
+            desktop:
+              - 'desktop/**'
+              - 'engine/**'
+              - 'webui/**'
+              - '.github/**'
+
+  engine:
+    name: Engine (lint + unit + e2e alpine)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    needs: [changes]
+    # Engine e2e always runs on main pushes; on PRs only when engine or workflows changed.
+    if: needs.changes.outputs.engine == 'true' || github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: engine/package-lock.json
+      - name: Install engine dependencies
+        working-directory: engine
+        run: npm ci
+      - name: Lint (eslint)
+        working-directory: engine
+        run: npm run lint
+      - name: Unit tests (node:test)
+        working-directory: engine
+        run: npm test
+      - name: Cache unkernel alpine distro
+        uses: actions/cache@v4
+        with:
+          path: engine/.cache
+          key: unkernel-alpine-${{ env.UNKERNEL_VERSION }}
+      - name: E2E tests (real VM, alpine)
+        working-directory: engine
+        run: npm run test:e2e
+      - name: Wisp mirror tests (protocol proof vs real unkernel client)
+        run: |
+          if [ -f scripts/wisp-mirror.test.mjs ]; then
+            node --test --test-force-exit scripts/wisp-mirror.test.mjs
+          else
+            echo "no wisp mirror (skipped)"
+          fi
+
+  distro:
+    name: Distro build + distro e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    needs: [changes]
+    if: needs.changes.outputs.distro == 'true' || github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up QEMU (arm64)
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - name: Install erofs-utils
+        run: sudo apt-get update && sudo apt-get install -y erofs-utils
+      - name: Setup Node 24 (distro e2e)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: engine/package-lock.json
+      - name: Cache distro build artifacts
+        uses: actions/cache@v4
+        with:
+          path: distro/.cache
+          key: distro-${{ hashFiles('distro/**') }}-${{ env.UNKERNEL_VERSION }}-${{ env.OPENCODE_VERSION }}-${{ env.AGENT_BROWSER_VERSION }}
+      - name: Build openvm-distro.erofs
+        run: bash .github/scripts/build-distro.sh
+      - name: Upload distro artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openvm-distro
+          path: distro/out/openvm-distro.erofs
+          if-no-files-found: error
+      - name: Download distro artifact (round-trip validation)
+        uses: actions/download-artifact@v4
+        with:
+          name: openvm-distro
+          path: distro/out
+      - name: Distro e2e (python3, opencode, agent-browser)
+        working-directory: engine
+        env:
+          OPENVM_DISTRO_PATH: ../distro/out/openvm-distro.erofs
+        run: |
+          npm ci
+          node --test test/e2e/distro.e2e.mjs
+
+  android:
+    name: Android (lint + unit + assemble debug-signed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    needs: [changes]
+    if: needs.changes.outputs.android == 'true' || github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup JDK 17 (temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Setup Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Setup Node 24 (asset preparation)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: engine/package-lock.json
+      - name: Cache downloaded asset tarballs
+        uses: actions/cache@v4
+        with:
+          path: .cache/android-assets
+          key: android-assets-${{ hashFiles('.github/scripts/prepare-android-assets.mjs') }}
+      - name: Prepare Android webapp assets
+        run: node .github/scripts/prepare-android-assets.mjs
+      - name: Gradle lint + unit tests + assembleRelease (debug-signed)
+        run: gradle -p android :app:lintDebug :app:testDebugUnitTest :app:assembleRelease
+      - name: Verify APK splits (4 ABIs + universal)
+        run: bash .github/scripts/verify-apks.sh
+      - name: QA checks
+        run: node .github/scripts/qa-check.mjs
+      - name: Upload debug-signed APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: openvm-apks-debugsign
+          path: android/app/build/outputs/apk
+          if-no-files-found: error
+
+  desktop:
+    name: Desktop (lint + tests + entrypoint smoke)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    needs: [changes]
+    if: (needs.changes.outputs.desktop == 'true' || needs.changes.outputs.engine == 'true') || github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            engine/package-lock.json
+            desktop/package-lock.json
+      - name: Build engine bundles
+        working-directory: engine
+        run: |
+          npm ci
+          npm run build
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Lint desktop
+        working-directory: desktop
+        run: npm run lint
+      - name: Test desktop (Electron GUI tests skipped)
+        working-directory: desktop
+        run: npm test
+      - name: Validate desktop entrypoints
+        working-directory: desktop
+        run: |
+          node --check main.mjs
+          node -e "import('./bridge-protocol.mjs').then(m=>console.log('protocol ok'))"
+
+  qa:
+    name: QA checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run QA checks
+        run: node .github/scripts/qa-check.mjs
