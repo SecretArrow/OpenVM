@@ -474,7 +474,7 @@ class WispServer(private val maxStreams: Int = DEFAULT_MAX_STREAMS) {
 
         private fun sendWispData(streamId: Int, src: ByteArray, len: Int) {
             val payload = ByteArray(5 + len)
-            payload[0] = OP_DATA
+            payload[0] = OP_DATA.toByte()
             putU32(payload, 1, streamId)
             System.arraycopy(src, 0, payload, 5, len)
             sendFrame(WS_OP_BINARY, payload)
@@ -482,7 +482,7 @@ class WispServer(private val maxStreams: Int = DEFAULT_MAX_STREAMS) {
 
         private fun sendWispContinue(streamId: Int, credit: Int) {
             val payload = ByteArray(9)
-            payload[0] = OP_CONTINUE
+            payload[0] = OP_CONTINUE.toByte()
             putU32(payload, 1, streamId)
             putU32(payload, 5, credit)
             sendFrame(WS_OP_BINARY, payload)
@@ -490,7 +490,7 @@ class WispServer(private val maxStreams: Int = DEFAULT_MAX_STREAMS) {
 
         private fun sendWispClose(streamId: Int, reason: Int) {
             val payload = ByteArray(6)
-            payload[0] = OP_CLOSE
+            payload[0] = OP_CLOSE.toByte()
             putU32(payload, 1, streamId)
             payload[5] = reason.toByte()
             sendFrame(WS_OP_BINARY, payload)
@@ -499,7 +499,7 @@ class WispServer(private val maxStreams: Int = DEFAULT_MAX_STREAMS) {
         private fun sendHandshakeContinue(out: OutputStream) {
             // The handshake CONTINUE on stream 0 (docs/WISP_BRIDGE.md §3).
             val payload = ByteArray(9)
-            payload[0] = OP_CONTINUE
+            payload[0] = OP_CONTINUE.toByte()
             putU32(payload, 1, 0)
             putU32(payload, 5, INITIAL_CREDIT)
             synchronized(outputLock) {

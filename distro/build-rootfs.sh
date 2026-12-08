@@ -52,7 +52,10 @@ apk add --no-cache --no-progress curl file binutils libstdc++
 # alpine-keys. python3 + py3-pip are required deliverables. libstdc++ is
 # required by the opencode binary (NEEDED: libstdc++.so.6).
 log "installing packages into $ROOTFS"
+# --root uses the TARGET's /etc/apk/repositories (empty after --initdb), so the
+# container's repositories file must be passed explicitly for the fetch to work.
 apk add --root "$ROOTFS" --initdb --keys-dir /etc/apk/keys \
+	--repositories-file /etc/apk/repositories \
 	--no-cache --no-progress \
 	alpine-base python3 py3-pip libstdc++
 

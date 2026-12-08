@@ -107,6 +107,8 @@ dependencies {
     // Activity / platform glue.
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
+    // viewModel() composable + AndroidViewModel CreationExtras factory (settings).
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
 
     // WebViewAssetLoader host for the bundled terminal web UI (used by the web host agent).
     implementation("androidx.webkit:webkit:1.12.1")

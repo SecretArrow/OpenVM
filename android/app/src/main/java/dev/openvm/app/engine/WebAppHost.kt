@@ -1,10 +1,10 @@
 package dev.openvm.app.engine
 
 import android.content.Context
+import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import androidx.webkit.WebViewAssetLoader
-import android.webkit.MimeTypeMap
 import java.io.ByteArrayInputStream
 import java.io.FileDescriptor
 import java.io.FileInputStream
@@ -18,13 +18,16 @@ import java.nio.charset.StandardCharsets
  * APK assets under https://appassets.androidplatform.net/assets/... so the engine
  * runs on a real https origin.
  *
- * Wraps the asset handler with two fixes WebViewAssetLoader does not provide:
- *  - exact MIME types: .wasm -> application/wasm (required for streaming wasm
- *    compile), .erofs -> application/octet-stream, .mjs -> text/javascript
- *    (module scripts refuse text/plain), falling back to the system map;
- *  - HTTP Range requests (206): unkernel's HttpBase disk reader opens the distro
- *    image with `Range: bytes=0-...` and hard-fails on a non-206 response, so
- *    byte ranges are mandatory for distro/openvm-distro.erofs.
+ * Implementation notes for androidx.webkit 1.12.1 (this project's pin):
+ *  - [WebViewAssetLoader.PathHandler] is String-based (`handle(path)`), so the
+ *    loader itself cannot see HTTP headers. HTTP **Range** requests (mandatory:
+ *    unkernel's disk reader opens the distro image with `Range` and hard-fails on
+ *    a non-206 response) are therefore handled HERE, in the WebViewClient entry
+ *    point, before delegating to the standard [AssetsPathHandler].
+ *  - Exact MIME types are enforced (.wasm -> application/wasm for streaming wasm
+ *    compile, .erofs -> application/octet-stream, .mjs -> text/javascript,
+ *    .json -> application/json, .html/.css/.js text types); everything else falls
+ *    back to the loader (which consults the system MIME map).
  *
  * Range support reads through AssetFileDescriptor, which only works for
  * uncompressed (STORED) APK entries: the app build must keep `erofs` and `wasm`
@@ -52,44 +55,51 @@ class WebAppHost(context: Context) {
     }
 
     private val assets = context.applicationContext.assets
-    private val defaultMimeMap = MimeTypeMap.getSingleton()
-
-    private val delegateHandler = WebViewAssetLoader.AssetsPathHandler(context)
+    private val defaultMimeMap = android.webkit.MimeTypeMap.getSingleton()
 
     private val loader: WebViewAssetLoader = WebViewAssetLoader.Builder()
         .setDomain(DOMAIN)
-        .addPathHandler(PREFIX, object : WebViewAssetLoader.PathHandler {
-            override fun handle(request: WebResourceRequest): WebResourceResponse? {
-                return handleAssetRequest(request)
-            }
-        })
+        .addPathHandler(PREFIX, WebViewAssetLoader.AssetsPathHandler(context))
         .build()
 
     /** Entry point for WebViewClient.shouldInterceptRequest. */
-    fun handle(request: WebResourceRequest): WebResourceResponse? = loader.shouldInterceptRequest(request.url)
+    fun handle(request: WebResourceRequest): WebResourceResponse? {
+        val url = request.url
+        if (url.host == DOMAIN && (url.path?.startsWith(PREFIX) == true)) {
+            val assetPath = sanitize(url.path ?: return delegate(url))
+            if (assetPath != null) {
+                // Range requests (the distro image) are served here: the String-based
+                // PathHandler API cannot read the Range header itself.
+                val range = parseRange(request.getRequestHeaders()?.get("Range"))
+                if (range != null) {
+                    val ranged = serveRange("$WEBAPP_ASSET_ROOT/$assetPath", mimeFor(assetPath), range.first, range.second)
+                    if (ranged != null) return ranged
+                }
+                if (mimeFor(assetPath) != null) {
+                    return serveFull("$WEBAPP_ASSET_ROOT/$assetPath", mimeFor(assetPath))
+                }
+            }
+        }
+        return delegate(url)
+    }
 
-    private fun handleAssetRequest(request: WebResourceRequest): WebResourceResponse? {
-        val urlPath = request.url.path ?: return null
+    private fun delegate(url: Uri): WebResourceResponse? = loader.shouldInterceptRequest(url)
+
+    /** Strips the prefix and rejects path traversal; null when not servable here. */
+    private fun sanitize(urlPath: String): String? {
         if (!urlPath.startsWith(PREFIX)) return null
         var assetPath = urlPath.removePrefix(PREFIX)
         if (assetPath.contains("..")) return null
         if (assetPath.isEmpty() || assetPath.endsWith("/")) assetPath += "index.html"
-        val fullAssetPath = "$WEBAPP_ASSET_ROOT/$assetPath"
-        val mime = mimeFor(assetPath) ?: return null
-
-        val range = parseRange(request.getRequestHeaders()?.get("Range"))
-        if (range != null) {
-            val ranged = serveRange(fullAssetPath, mime, range.first, range.second)
-            if (ranged != null) return ranged
-        }
-        return serveFull(fullAssetPath, mime)
+        return assetPath
     }
 
+    /** Extension-based MIME with explicit overrides; null lets the loader decide. */
     private fun mimeFor(assetPath: String): String? {
         val ext = assetPath.substringAfterLast('.', "").lowercase()
         if (ext.isEmpty()) return "application/octet-stream"
         MIME_OVERRIDES[ext]?.let { return it }
-        return defaultMimeMap.getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+        return null
     }
 
     /** Returns (start, endInclusive) or null when the header is absent/unsupported. */
@@ -112,7 +122,7 @@ class WebAppHost(context: Context) {
         }
     }
 
-    private fun serveRange(assetPath: String, mime: String, start: Long, endInclusive: Long): WebResourceResponse? {
+    private fun serveRange(assetPath: String, mime: String?, start: Long, endInclusive: Long): WebResourceResponse? {
         val afd = try {
             assets.openFd(assetPath)
         } catch (_: FileNotFoundException) {
@@ -149,13 +159,13 @@ class WebAppHost(context: Context) {
             "Content-Range" to "bytes $start-$end/$total",
             "Accept-Ranges" to "bytes",
         )
-        return WebResourceResponse(mime, null, 206, "Partial Content", headers, ClosingAwareStream(stream, afd))
+        return WebResourceResponse(mime ?: "application/octet-stream", null, 206, "Partial Content", headers, ClosingAwareStream(stream, afd))
     }
 
-    private fun serveFull(assetPath: String, mime: String): WebResourceResponse {
+    private fun serveFull(assetPath: String, mime: String?): WebResourceResponse {
         val stream = assets.open(assetPath, android.content.res.AssetManager.ACCESS_STREAMING)
         val headers = mapOf("Accept-Ranges" to "bytes")
-        return WebResourceResponse(mime, null, 200, "OK", headers, stream)
+        return WebResourceResponse(mime ?: "application/octet-stream", null, 200, "OK", headers, stream)
     }
 
     private fun errorResponse(code: Int, reason: String): WebResourceResponse =

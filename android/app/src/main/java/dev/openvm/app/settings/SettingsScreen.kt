@@ -195,7 +195,7 @@ private fun SwitchRow(label: String, checked: Boolean, onChecked: (Boolean) -> U
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
         )
-        Switch(checked = checked, onValueChange = null)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

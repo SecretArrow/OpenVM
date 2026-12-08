@@ -4,6 +4,11 @@
   "private": true,
   "description": "OpenVM desktop (Electron) app: runs the on-device Linux VM engine in the main process and renders the shared web UI.",
   "license": "MIT",
+  "author": "SecretArrow",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SecretArrow/OpenVM.git"
+  },
   "main": "main.mjs",
   "type": "module",
   "scripts": {

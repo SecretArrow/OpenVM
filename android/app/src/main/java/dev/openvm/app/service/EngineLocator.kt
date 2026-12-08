@@ -1,7 +1,7 @@
 package dev.openvm.app.service
 
 import android.content.Context
-import dev.openvm.app.engine.EngineBridge
+import dev.openvm.app.bridge.EngineBridge
 import dev.openvm.app.engine.EngineController
 import kotlinx.coroutines.CoroutineScope
 

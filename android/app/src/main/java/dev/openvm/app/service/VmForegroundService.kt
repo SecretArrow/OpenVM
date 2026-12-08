@@ -14,7 +14,7 @@ import dev.openvm.app.R
 import dev.openvm.app.bridge.VmState
 import dev.openvm.app.bridge.VmStatus
 import dev.openvm.app.config.OpenVmConfig
-import dev.openvm.app.engine.EngineBridge
+import dev.openvm.app.bridge.EngineBridge
 import dev.openvm.app.notify.Notifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
