@@ -150,15 +150,15 @@ jobs:
             echo "OPENVM_VERSION_CODE=${VERSION_CODE}"
           } >> "$GITHUB_ENV"
           echo "versionName=${VERSION} versionCode=${VERSION_CODE} (ref=${TAG_REF})"
-      - name: Assemble signed release APKs (4 ABI splits + universal)
-        run: gradle -p android :app:assembleRelease -Popenvm.versionCode="$OPENVM_VERSION_CODE" -Popenvm.versionName="$OPENVM_VERSION"
+      - name: Assemble signed release APKs
+        run: gradle -p android :app:assembleRelease :app:packageReleaseUniversalApk -Popenvm.versionCode="$OPENVM_VERSION_CODE" -Popenvm.versionName="$OPENVM_VERSION"
       - name: Verify signed APKs (base + universal)
         run: bash .github/scripts/verify-apks.sh
       - name: Upload release APKs
         uses: actions/upload-artifact@v4
         with:
           name: openvm-apks-release
-          path: android/app/build/outputs/apk
+          path: android/app/build/outputs
           if-no-files-found: error
 
   desktop-release:

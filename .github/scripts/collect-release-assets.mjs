@@ -5,9 +5,9 @@
  * writes SHA256SUMS.txt (GNU sha256sum format: "<hash>  <filename>").
  *
  * Expected set (SPEC §2/§3 release contract — fails loudly on any deviation):
- *   - 4 ABI split APKs: app-arm64-v8a-release.apk, app-armeabi-v7a-release.apk,
- *     app-x86_64-release.apk, app-x86-release.apk
- *   - 1 universal APK: app-universal-release.apk
+ *   - every signed APK the build produced (base app-release.apk plus the
+ *     bundle-derived universal APK when present; no per-ABI splits — the app
+ *     ships no native libraries)
  *   - exactly 1 linux AppImage (*.AppImage), 1 linux deb (*.deb), 1 win portable exe (*.exe)
  *
  * Inputs (env, optionally overridden by argv[2] JSON: '{"apks":"…","desktop":"…","out":"…"}'):
@@ -27,10 +27,9 @@ import { fileURLToPath } from 'node:url';
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(SCRIPT_DIR, '..', '..');
 
-const APK_NAMES = [
-  'app-release.apk',
-  'app-universal-release.apk',
-];
+// APK set is dynamic: every .apk the gradle build produced under the artifact
+// dir (base + bundle-derived universal when present; per-ABI splits never exist
+// for this native-code-free app).
 const DESKTOP_MATCHERS = [
   { label: 'linux AppImage', ext: '.AppImage' },
   { label: 'linux deb package', ext: '.deb' },
@@ -85,24 +84,12 @@ await walk(apksDir, apkFiles);
 const desktopFiles = [];
 await walk(desktopDir, desktopFiles);
 
-// --- APKs: exact 5-file contract -------------------------------------------
-const selected = [];
-const missing = [];
-for (const name of APK_NAMES) {
-  const matches = apkFiles.filter((f) => path.basename(f) === name);
-  if (matches.length === 0) missing.push(name);
-  else if (matches.length > 1) fail(`ambiguous APK: ${name} found ${matches.length} times:\n  ${matches.join('\n  ')}`);
-  else selected.push(matches[0]);
+// --- APKs: every signed APK the build produced -----------------------------
+const apks = apkFiles.filter((f) => f.endsWith('.apk'));
+if (apks.length === 0) {
+  fail(`no APK found in ${apksDir}\n  found: ${apkFiles.map((f) => path.basename(f)).join(', ') || '(nothing)'}`);
 }
-if (missing.length > 0) {
-  fail(`missing expected APK splits: ${missing.join(', ')}\n  searched in: ${apksDir}\n  found: ${apkFiles.map((f) => path.basename(f)).join(', ') || '(nothing)'}`);
-}
-const unexpectedApks = apkFiles.filter(
-  (f) => f.endsWith('.apk') && !APK_NAMES.includes(path.basename(f)),
-);
-if (unexpectedApks.length > 0) {
-  fail(`unexpected .apk files in ${apksDir}:\n  ${unexpectedApks.join('\n  ')}`);
-}
+for (const f of apks) selected.push(f);
 
 // --- Desktop: exactly one AppImage, one deb, one win portable exe ------------
 for (const matcher of DESKTOP_MATCHERS) {
@@ -142,6 +129,6 @@ console.error(`wrote ${path.basename(sumsFile)} (${entries.length} entries)`);
 const manifest = {
   files: entries.map(({ name, bytes, sha256 }) => ({ name, bytes, sha256 })),
   sha256sums: 'SHA256SUMS.txt',
-  counts: { apk: APK_NAMES.length, desktop: DESKTOP_MATCHERS.length, total: entries.length },
+  counts: { apk: apks.length, desktop: DESKTOP_MATCHERS.length, total: entries.length },
 };
 console.log(JSON.stringify(manifest, null, 2));

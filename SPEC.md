@@ -55,7 +55,7 @@ docs/      ARCHITECTURE.md, THIRD-PARTY.md, android-skills/, etc.
 - Electron 33, xterm 5.5 (desktop only).
 - Versions: `versionName` 0.1.0, `versionCode` from CI (run number) — release workflow injects
   via `-Popenvm.versionCode=` `-Popenvm.versionName=`; gradle defaults versionCode=1.
-- APK packaging: `splits { abi { reset(); isEnable = true; include('arm64-v8a','armeabi-v7a','x86_64','x86'); isUniversalApk = true } }` — with no native libraries AGP emits the universal split only (per-ABI splits would be identical), so the signed artifacts are the base + universal APKs.
+- APK packaging: `splits { abi { reset(); isEnable = true; include('arm64-v8a','armeabi-v7a','x86_64','x86'); isUniversalApk = true } }` — with no native libraries AGP emits the universal split only (per-ABI splits would be identical), so the signed artifacts are the base APK plus the bundle-derived universal APK (when :app:packageReleaseUniversalApk runs).
   Output path (CI contract): `android/app/build/outputs/apk/<abi>/release/app-<abi>-release.apk`.
 - Signing (CI contract): gradle reads env `KEYSTORE_FILE` (base64-decoded to a temp file by CI),
   `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`; if env missing → debug signing. Release
@@ -110,7 +110,7 @@ docs/      ARCHITECTURE.md, THIRD-PARTY.md, android-skills/, etc.
   hashFiles('distro/**') + pinned versions. Android jobs run only on `android/**` changes;
   engine job on `engine/**` or workflows; distro job on `distro/**`.
 - Release (`release.yml`): on tag `v*` AND on push to `main` (auto-release). Produces
-  signed universal APK (+ base APK) + desktop artifacts (linux AppImage, win portable)
+  signed APKs (base + bundle-derived universal) + desktop artifacts (linux AppImage, win portable)
   + SHA256SUMS.txt, publishes GitHub Release (prerelease when built from main,
   stable when tag), `generate_release_notes: true`.
 
