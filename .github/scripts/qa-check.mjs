@@ -21,6 +21,7 @@ const SELF_PATH = path.resolve(SCRIPT_PATH);
 // Build/VCS/generated trees that are never "tracked text files".
 const SKIP_DIRS = new Set([
   '.git', '.gradle', '.idea', '.kotlin', 'node_modules', 'bin', 'build', 'dist', 'out',
+  '.cache', // downloaded third-party assets (vendored sources carry TODO markers)
 ]);
 
 const REL = (file) => path.relative(ROOT, file).split(path.sep).join('/');
