@@ -5,8 +5,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.BufferedInputStream
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.LinkedBlockingQueue
@@ -39,11 +37,13 @@ class WispServerTest {
     private class WsClient(port: Int) : AutoCloseable {
         private val socket: Socket = Socket("127.0.0.1", port)
         private val input = BufferedInputStream(socket.getInputStream())
-        private val reader = BufferedReader(InputStreamReader(input, Charsets.US_ASCII))
         private val frames = LinkedBlockingQueue<ByteArray>()
 
         init {
             socket.tcpNoDelay = true
+            // Every read is bounded: a dead server must fail the test in seconds,
+            // not hang the CI job for the whole timeout window.
+            socket.soTimeout = 15_000
             val key = java.util.Base64.getEncoder()
                 .encodeToString(ByteArray(16) { it.toByte() })
             socket.getOutputStream().write(
@@ -58,13 +58,21 @@ class WispServerTest {
                     ).toByteArray(Charsets.US_ASCII),
             )
             socket.getOutputStream().flush()
-            // Read the 101 response headers (up to the blank line).
-            var status = ""
-            while (true) {
-                val line = reader.readLine() ?: throw AssertionError("handshake EOF")
-                if (line.isEmpty()) break
-                if (status.isEmpty()) status = line
+            // Read the 101 response headers byte-by-byte up to the blank line.
+            // A BufferedReader would over-read past "\r\n\r\n" and swallow the
+            // first bytes of the handshake CONTINUE frame the server sends
+            // immediately after the upgrade (they often arrive in the same TCP
+            // segment), which made pollWispFrame block on input.read() forever.
+            val head = StringBuilder()
+            var lastFour = 0
+            while (lastFour != 0x0D0A0D0A) {
+                val b = input.read()
+                if (b < 0) throw AssertionError("handshake EOF")
+                head.append(b.toChar())
+                lastFour = (lastFour shl 8) or (b and 0xFF)
+                if (head.length > 16384) throw AssertionError("handshake header too long")
             }
+            val status = head.toString().split("\r\n").firstOrNull() ?: ""
             if (!status.contains("101")) throw AssertionError("handshake failed: $status")
         }
 
@@ -73,7 +81,13 @@ class WispServerTest {
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds)
             while (System.nanoTime() < deadline) {
                 frames.poll(100, TimeUnit.MILLISECONDS)?.let { return it }
-                val frame = readServerFrame() ?: continue
+                // soTimeout bounds each read; a quiet socket just means the
+                // deadline check gets another chance.
+                val frame = try {
+                    readServerFrame()
+                } catch (_: java.net.SocketTimeoutException) {
+                    continue
+                } ?: continue
                 when (frame.opcode) {
                     0x2 -> frames.add(frame.payload)
                     0x9 -> sendRawFrame(0xA, frame.payload) // ping -> pong
@@ -104,7 +118,10 @@ class WispServerTest {
             if (len == 126) {
                 len = (input.read() shl 8) or input.read()
             } else if (len == 127) {
-                for (i in 0 until 8) input.read() // 64-bit length not expected here
+                // 64-bit length: server relay chunks (64 KiB + 5) use this form.
+                var v = 0L
+                for (i in 0 until 8) v = (v shl 8) or input.read().toLong()
+                len = v.toInt()
             }
             if (b1 and 0x80 != 0) {
                 for (i in 0 until 4) input.read() // server frames must be unmasked
@@ -224,7 +241,7 @@ class WispServerTest {
         assertEquals("initial credit", INITIAL_CREDIT, getU32(frame, 5))
     }
 
-    @Test
+    @Test(timeout = 30_000L)  // CI safety: no single wisp test may hang the job
     fun relaysTcpBothWaysAndTearsDownCleanly() {
         val echo = startEchoServer()
         val server = WispServer()
@@ -270,7 +287,7 @@ class WispServerTest {
         }
     }
 
-    @Test
+    @Test(timeout = 30_000L)  // CI safety: no single wisp test may hang the job
     fun refusedConnectionYieldsCloseReason44() {
         // Grab a free port, then release it: connecting there is refused.
         val probe = ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
@@ -294,7 +311,7 @@ class WispServerTest {
         }
     }
 
-    @Test
+    @Test(timeout = 30_000L)  // CI safety: no single wisp test may hang the job
     fun destinationEofSendsCleanClose() {
         // A destination that accepts and immediately closes: the relay must
         // answer EOF with CLOSE(0x02) per docs/WISP_BRIDGE.md §7.

@@ -300,7 +300,9 @@ class WispServer(private val maxStreams: Int = DEFAULT_MAX_STREAMS) {
                 sendWispClose(stream.id, CLOSE_CONNECTION_REFUSED)
                 return
             }
-            if (!alive.get()) {
+            if (!alive.get() || stream.closed) {
+                // The client closed the stream while the dial was in flight:
+                // never answer a dead stream with an accept CONTINUE.
                 try {
                     socket.close()
                 } catch (_: IOException) {
@@ -345,7 +347,7 @@ class WispServer(private val maxStreams: Int = DEFAULT_MAX_STREAMS) {
                 sendWispClose(stream.id, CLOSE_CONNECTION_REFUSED)
                 return
             }
-            if (!alive.get()) {
+            if (!alive.get() || stream.closed) {
                 socket.close()
                 streams.remove(stream.id)
                 return
@@ -535,7 +537,7 @@ class WispServer(private val maxStreams: Int = DEFAULT_MAX_STREAMS) {
                 val n = input.read(buf)
                 if (n < 0) return false
                 request.append(buf[0].toInt().toChar())
-                lastFour = ((lastFour shl 8) or (buf[0].toInt() and 0xFF)) and 0xFFFF
+                lastFour = (lastFour shl 8) or (buf[0].toInt() and 0xFF)
                 if (request.length > 16384) return false
             }
             var requestLine = ""
