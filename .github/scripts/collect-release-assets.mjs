@@ -85,6 +85,7 @@ const desktopFiles = [];
 await walk(desktopDir, desktopFiles);
 
 // --- APKs: every signed APK the build produced -----------------------------
+const selected = [];
 const apks = apkFiles.filter((f) => f.endsWith('.apk'));
 if (apks.length === 0) {
   fail(`no APK found in ${apksDir}\n  found: ${apkFiles.map((f) => path.basename(f)).join(', ') || '(nothing)'}`);
