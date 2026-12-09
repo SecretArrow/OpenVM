@@ -28,10 +28,7 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(SCRIPT_DIR, '..', '..');
 
 const APK_NAMES = [
-  'app-arm64-v8a-release.apk',
-  'app-armeabi-v7a-release.apk',
-  'app-x86_64-release.apk',
-  'app-x86-release.apk',
+  'app-release.apk',
   'app-universal-release.apk',
 ];
 const DESKTOP_MATCHERS = [

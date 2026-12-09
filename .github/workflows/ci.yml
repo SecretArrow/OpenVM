@@ -182,7 +182,7 @@ jobs:
         run: node .github/scripts/prepare-android-assets.mjs
       - name: Gradle lint + unit tests + assembleRelease (debug-signed)
         run: gradle -p android :app:lintDebug :app:testDebugUnitTest :app:assembleRelease
-      - name: Verify APK splits (4 ABIs + universal)
+      - name: Verify signed APKs (base + universal)
         run: bash .github/scripts/verify-apks.sh
       - name: QA checks
         run: node .github/scripts/qa-check.mjs

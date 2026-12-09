@@ -50,12 +50,14 @@ android {
         }
     }
 
-    // CI contract (SPEC.md section 2): split APKs per ABI plus a universal APK, so the
-    // outputs land under android/app/build/outputs/apk/<abi>/release/app-<abi>-release.apk.
+    // CI contract (SPEC.md section 2, revised): the app ships no native libraries, so
+    // AGP emits the universal split only (per-ABI splits would be identical); the signed
+    // artifacts are android/app/build/outputs/apk/universal/release/app-universal-release.apk
+    // plus the base app-release.apk. reset() MUST come before isEnable (it resets enable).
     splits {
         abi {
-            isEnable = true
             reset()
+            isEnable = true
             include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
             isUniversalApk = true
         }

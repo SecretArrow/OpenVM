@@ -12,7 +12,7 @@ The workflow contract itself is pinned in [`SPEC.md`](../SPEC.md) §2–3.
 | Push to `main` | Full pipeline runs (engine lint/unit/e2e, distro build, Android lint/unit, desktop tests), then `release.yml` builds and publishes a **prerelease** named `v0.1.0-rc.<run-number>` (run number = GitHub Actions run number, which also becomes `versionCode`). Marked as prerelease, `generate_release_notes: true`. |
 | Push of a tag `v*` | Same pipeline; the release is **stable** (no prerelease flag) with release notes generated from commits. |
 
-In both modes the release carries: the **five signed APKs** (four ABI splits + universal),
+In both modes the release carries: the **two signed APKs** (universal + base),
 the **desktop artifacts** (Linux AppImage, Windows portable), and **`SHA256SUMS.txt`**
 covering every published file. `versionName` is 0.1.0 and `versionCode` comes from the CI
 run number, injected by the release workflow via
@@ -47,20 +47,18 @@ Rotation means publishing a new version line and instructing users to reinstall.
 
 ## APK naming matrix
 
-The Gradle build uses ABI splits with `universalApk true`, producing exactly **five**
-outputs at the pinned CI contract path
-`android/app/build/outputs/apk/<abi>/release/app-<abi>-release.apk`:
+The app ships **no native libraries**, so AGP's ABI splits reduce to the universal
+split — per-ABI APKs would be byte-identical to it. The build (ABI splits with
+`isUniversalApk = true`) produces exactly **two** signed outputs:
 
 | Output | CI path | ABI | Install on |
 | --- | --- | --- | --- |
-| 1 | `android/app/build/outputs/apk/arm64-v8a/release/app-arm64-v8a-release.apk` | arm64-v8a | Modern phones and tablets (roughly 2019 onward) — **recommended for most users** |
-| 2 | `android/app/build/outputs/apk/armeabi-v7a/release/app-armeabi-v7a-release.apk` | armeabi-v7a | Older 32-bit ARM devices |
-| 3 | `android/app/build/outputs/apk/x86_64/release/app-x86_64-release.apk` | x86_64 | x86_64 devices and emulators |
-| 4 | `android/app/build/outputs/apk/x86/release/app-x86-release.apk` | x86 | Legacy 32-bit x86 devices |
-| 5 | `android/app/build/outputs/apk/universal/release/app-universal-release.apk` | all | Any device; largest download because it contains all four ABI code paths |
+| 1 | `android/app/build/outputs/apk/universal/release/app-universal-release.apk` | all (arm64-v8a, armeabi-v7a, x86_64, x86) | **Any device — recommended for all users** |
+| 2 | `android/app/build/outputs/apk/release/app-release.apk` | all | Same binary content as the universal split; kept as the AGP base output |
 
 The release workflow attaches these files to the GitHub Release under their CI file names
-(`app-<abi>-release.apk`, plus the desktop artifacts and `SHA256SUMS.txt`). Each APK is
+(`app-universal-release.apk`, `app-release.apk`, plus the desktop artifacts and
+`SHA256SUMS.txt`). Each APK is
 signed at build time from the secrets above; users installing a later release over an
 earlier one can upgrade in place because every release is signed with the same key.
 
