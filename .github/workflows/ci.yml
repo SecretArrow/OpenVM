@@ -98,8 +98,10 @@ jobs:
     name: Distro build + distro e2e
     runs-on: ubuntu-latest
     # Cold first run: qemu arm64 apk + binary downloads exceed 25 min; the
-    # distro/.cache action-cache makes later runs much faster.
-    timeout-minutes: 60
+    # distro/.cache action-cache makes later runs much faster. The distro e2e
+    # (qemu TCG boot + opencode/agent-browser smoke) alone needs ~45-60 min
+    # under emulation, so the window is 90 min.
+    timeout-minutes: 90
     permissions:
       contents: read
     needs: [changes]
