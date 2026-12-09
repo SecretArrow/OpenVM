@@ -144,4 +144,12 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core:1.6.1")
+    // Robolectric fetches android-all-instrumented at RUNTIME from Maven Central;
+    // when Central is rate-limiting (HTTP 429) the fetch crashes every test. Adding
+    // the artifact as a normal Gradle dependency makes the Gradle resolution (with
+    // its own retry + the shared CI cache) supply the jar through the classpath
+    // instead of Robolectric's own one-shot HttpURLConnection fetch.
+    // Version pin: NotificationsChannelsTest runs @Config(sdk = [34]) → Robolectric
+    // 4.14.1 maps SDK 34 to android-all-instrumented 14-robolectric-10818077-i7.
+    testImplementation("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
 }
