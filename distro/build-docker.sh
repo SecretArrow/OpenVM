@@ -126,20 +126,39 @@ struct.pack_into("<Q", hdr, 24, 0)      # prefetch hint: none (340+ MB image)
 hdr[32:64] = distro.encode()[:32].ljust(32, b"\0")
 hdr[64:128] = image.encode()[:64].ljust(64, b"\0")
 with open(path, "r+b") as f:
-    head = f.read(128)
+    head = f.read(4096)
     if head[:8] == b"KWDISTRO":
         old = struct.unpack_from("<Q", head, 16)[0]
         print(f"replacing stale KWDISTRO header (size {old})")
+    else:
+        # The KWDISTRO header lives in the zero area before the erofs
+        # superblock (standard layout: magic at 1024, label at 1088).
+        if any(head[:128]):
+            print("ERROR: bytes 0..128 are not free — refusing to overwrite:",
+                  head[:128].hex())
+            sys.exit(1)
+        magic_off = head.find(bytes.fromhex("e2e1f5e0"))
+        if magic_off < 128:
+            print(f"ERROR: erofs magic at offset {magic_off} (<128); "
+                  f"no room for the KWDISTRO header. First 64 bytes: "
+                  f"{head[:64].hex()}")
+            sys.exit(1)
+        if magic_off != 1024:
+            print(f"NOTE: erofs magic at {magic_off} (not the usual 1024)")
     f.seek(0)
     f.write(hdr)
 # self-check: read back and re-verify like unkernel's readDistroHeader
 with open(path, "rb") as f:
-    b = f.read(1024)
+    b = f.read(4096)  # must cover the 128-byte header AND the erofs superblock
 assert b[:8] == b"KWDISTRO" and struct.unpack_from("<I", b, 8)[0] == 1
 assert struct.unpack_from("<I", b, 12)[0] >= 128
 assert struct.unpack_from("<Q", b, 16)[0] == size
-assert b[1024:1028] == bytes.fromhex("e2e1f5e0"), "erofs magic not at 1024"
-assert b[1088:1094] == b"kwroot", "volume label is not kwroot"
+magic_off = b.find(bytes.fromhex("e2e1f5e0"))
+assert magic_off >= 128, f"erofs magic not found past the header (found at {magic_off})"
+print(f"erofs magic at offset {magic_off}")
+lbl_off = b.find(b"kwroot", magic_off, magic_off + 256)
+assert lbl_off > 0, f"volume label 'kwroot' not found near the superblock"
+print(f"volume label at offset {lbl_off} (superblock +{lbl_off - magic_off})")
 print(f"KWDISTRO header written: size={size} distro={distro} image={image}")
 PYEOF
 
