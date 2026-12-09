@@ -126,7 +126,9 @@ class WebAppHost(context: Context) {
         val afd = try {
             assets.openFd(assetPath)
         } catch (_: FileNotFoundException) {
-            return null
+            // Compressed APK entry (no file descriptor): fall back to a
+            // stream-based partial response so Range still works, just slower.
+            return serveRangeFromStream(assetPath, mime, start, endInclusive)
         }
         val total = afd.declaredLength
         if (start < 0 || start >= total) {
@@ -160,6 +162,41 @@ class WebAppHost(context: Context) {
             "Accept-Ranges" to "bytes",
         )
         return WebResourceResponse(mime ?: "application/octet-stream", null, 206, "Partial Content", headers, ClosingAwareStream(stream, afd))
+    }
+
+    /**
+     * Range fallback for entries stored compressed in the APK (openFd fails):
+     * reads the whole asset as a stream, serves the requested byte window from
+     * memory. Slower, but unkernel still gets its 206 + Content-Range and boots.
+     */
+    private fun serveRangeFromStream(
+        assetPath: String,
+        mime: String?,
+        start: Long,
+        endInclusive: Long,
+    ): WebResourceResponse? {
+        val bytes = try {
+            assets.open(assetPath, android.content.res.AssetManager.ACCESS_STREAMING).use { it.readBytes() }
+        } catch (_: IOException) {
+            return null
+        }
+        val total = bytes.size.toLong()
+        if (start < 0 || start >= total) return errorResponse(416, "Requested Range Not Satisfiable")
+        val end = if (endInclusive < 0 || endInclusive >= total) total - 1 else endInclusive
+        val count = (end - start + 1).toInt()
+        val window = bytes.copyOfRange(start.toInt(), start.toInt() + count)
+        val headers = mapOf(
+            "Content-Range" to "bytes $start-$end/$total",
+            "Accept-Ranges" to "bytes",
+        )
+        return WebResourceResponse(
+            mime ?: "application/octet-stream",
+            null,
+            206,
+            "Partial Content",
+            headers,
+            ByteArrayInputStream(window),
+        )
     }
 
     private fun serveFull(assetPath: String, mime: String?): WebResourceResponse {

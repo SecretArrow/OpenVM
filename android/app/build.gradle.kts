@@ -63,6 +63,16 @@ android {
         }
     }
 
+    // WebAppHost.serveRange() reads the distro image through AssetFileDescriptor,
+    // which only works for STORED (uncompressed) APK entries: a DEFLATE-compressed
+    // erofs/wasm entry makes assets.openFd() throw FileNotFoundException, so every
+    // Range request falls through to the plain AssetsPathHandler (HTTP 200, no
+    // Content-Range) and unkernel's disk reader hard-fails with "server does not
+    // support Range requests" — the VM never boots on device.
+    androidResources {
+        noCompress += listOf("erofs", "wasm")
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
