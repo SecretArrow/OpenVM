@@ -33,7 +33,9 @@ const ROOT = path.resolve(SCRIPT_DIR, '..', '..');
 const DESKTOP_MATCHERS = [
   { label: 'linux AppImage', ext: '.AppImage' },
   { label: 'linux deb package', ext: '.deb' },
-  { label: 'win portable exe', ext: '.exe' },
+  // The win portable installer lives at the top of desktop/release; skip the
+  // electron-builder unpacked output (win-unpacked/**, incl. elevate.exe).
+  { label: 'win portable exe', ext: '.exe', exclude: 'win-unpacked' },
 ];
 
 function cfg() {
@@ -94,7 +96,9 @@ for (const f of apks) selected.push(f);
 
 // --- Desktop: exactly one AppImage, one deb, one win portable exe ------------
 for (const matcher of DESKTOP_MATCHERS) {
-  const matches = desktopFiles.filter((f) => f.endsWith(matcher.ext));
+  const matches = desktopFiles.filter(
+    (f) => f.endsWith(matcher.ext) && !(matcher.exclude && f.includes(matcher.exclude)),
+  );
   if (matches.length === 0) {
     fail(`no ${matcher.label} (*${matcher.ext}) found in ${desktopDir}\n  found: ${desktopFiles.map((f) => path.basename(f)).join(', ') || '(nothing)'}`);
   }
